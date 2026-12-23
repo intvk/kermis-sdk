@@ -1,0 +1,7 @@
+{
+  "kermis.game.gold_rush.title": "Gold Rush",
+  "kermis.game.gold_rush.rules.gold": "A block of the floor turns to gold.",
+  "kermis.game.gold_rush.rules.win": "Be the first to stand on it for a point. {points} points win.",
+  "kermis.game.gold_rush.scored": "{player} was first",
+  "kermis.game.gold_rush.you_scored": "You were first"
+}

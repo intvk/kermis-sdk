@@ -1,0 +1,462 @@
+// The line between a room and a game that is not linked into it (docs/spec-uploaded-games.md §2).
+//
+// The game's side holds the whole SDK: phases, timers, scripts, teams, settings and the room menu. What crosses is
+// what `kermis_sdk::Host` is made of, as calls into the room, and what the room asks of `kermis_sdk::Game`, as the
+// game's exports. A game never writes to this by hand: `kermis_sdk::game!` does.
+//
+// Everything a game sends is a stranger's: the room checks it, and nothing here says what it may be.
+//
+// A change to anything below is another version of the package: a game built before it says so in its imports, and is
+// refused by name. Names a room looks up in tables that grow (blocks, items, landscapes) are therefore strings.
+package kermis:game@1.0.0;
+
+interface types {
+    // A player's number, given by the room, never reused while it runs.
+    type player = u32;
+
+    // A language by its place in the list `open` is given, from 0. Which there are is the room's to say, and none is
+    // named here: a game is played on after the network has learnt another.
+    type lang = u8;
+
+    // Words in every language there is, in the order of that list: no more of them and no fewer. So is every other list
+    // of versions below. A game that says otherwise is ended.
+    type words = list<string>;
+
+    record pos { x: f64, y: f64, z: f64 }
+    record block-pos { x: s32, y: s32, z: s32 }
+    record region { min: pos, max: pos }
+
+    // Yaw and pitch, in degrees.
+    record look { yaw: f32, pitch: f32 }
+
+    variant audience { all, player(player), reads(lang) }
+
+    enum color {
+        black, dark-blue, dark-green, dark-aqua, dark-red, dark-purple, gold, gray,
+        dark-gray, blue, green, aqua, red, light-purple, yellow, white,
+    }
+
+    // --- Words and pictures ---
+
+    enum mark { asks, done, no, warning, info }
+    variant span { words(string), name(string) }
+    record answer { mark: mark, lines: list<list<span>> }
+
+    enum icon { clock, heart, star, coin, empty-heart, crown }
+    enum banner { versus }
+    enum hud-height { action-bar, hearts, hotbar }
+    record colored { text: string, color: option<color> }
+    record face { player: player, color: option<color> }
+    variant hud-part { text(colored), icon(icon), gap(s32), panel(u16), ribbon(u16), face(face) }
+    record hud-line { parts: list<hud-part>, height: hud-height, without-pack: option<list<hud-part>> }
+
+    record title {
+        title: string,
+        subtitle: string,
+        fade-in: u32,
+        stay: u32,
+        fade-out: u32,
+        color: option<color>,
+        bold: bool,
+        subtitle-color: option<color>,
+        subtitle-bold: bool,
+        banner: option<banner>,
+        only-without-pack: bool,
+    }
+
+    enum notice-sign { plus, minus }
+    variant notice-icon { head(player), item(item) }
+    record notice { icon: notice-icon, sign: option<notice-sign>, line: string, without-pack: string }
+
+    record sidebar { title: string, lines: list<hud-line>, scores: list<hud-line> }
+    record tab-row { player: player, score: option<s32>, out: bool }
+    record sound { name: string, volume: f32, pitch: f32, without-pack: option<string> }
+
+    enum bossbar-color { pink, blue, red, green, yellow, purple, white }
+    enum bossbar-style { solid, notched6, notched10, notched12, notched20 }
+    record bossbar { title: hud-line, progress: f32, color: bossbar-color, style: bossbar-style }
+
+    enum particle { happy-villager, sweep-attack }
+    record team-look { id: string, name: words, color: color }
+
+    enum countdown-style { plain, slide, flip, punch }
+    record intro-side { color: color, name: option<words>, members: list<player> }
+    record intro-screen { sides: list<intro-side>, caption: words, length: u32 }
+
+    variant skin { plain, of(player), account(string) }
+    record mannequin {
+        at: pos,
+        look: look,
+        skin: skin,
+        name: option<string>,
+        description: option<string>,
+        scale: f32,
+    }
+    record viewpoint { at: pos, look: look }
+    variant camera { mannequin(string), at(viewpoint) }
+
+    // --- The world and what is in it ---
+
+    record item { id: string, count: u32, can-break: list<string> }
+    // `theme` by its name, as the settings have it (`glowmire`).
+    record scenery { theme: string, seed: u64, radius: f64, below: s32 }
+
+    variant block-rule { nothing, everything, only(list<string>), except(list<string>) }
+    enum respawn { at-spawn, spectator }
+    enum game-mode { adventure, survival, spectator }
+    enum time { day, night }
+    enum weather { clear, rain, thunder }
+    record rules {
+        break-blocks: block-rule,
+        place-blocks: block-rule,
+        instant-break: bool,
+        pvp: bool,
+        damage: bool,
+        fall-damage: bool,
+        hunger: bool,
+        regeneration: bool,
+        knockback: f32,
+        push-players: bool,
+        drop-items: bool,
+        pickup-items: bool,
+        move-inventory: bool,
+        // The first and the last.
+        held-slots: option<tuple<u8, u8>>,
+        no-attack-cooldown: bool,
+        friendly-fire: bool,
+        respawn: respawn,
+        freeze-players: bool,
+        void-below: option<f64>,
+        bounds: option<region>,
+        arena: option<region>,
+        game-mode: game-mode,
+        time: time,
+        weather: weather,
+    }
+
+    enum damage-cause { attack, fall, void, game }
+    record hit { player: player, cause: damage-cause, amount: f32, attacker: option<player> }
+    variant hurt { refused, hurt, died(option<player>) }
+
+    // --- Menus, screens and forms ---
+
+    // The network's own pages, never an address.
+    enum link { discord }
+
+    record choice { id: string, label: string }
+    record menu { id: string, title: string, options: list<choice> }
+
+    variant button-look { plain, quiet, main, main-off, opens(link), copies }
+    variant tile-look { entry, picked, empty, note, heading(color) }
+    record bar { every: s32, cell: u8, tips: list<string> }
+    record panel-element { width: u16, rows: u8 }
+    record button-element { width: u16, id: string, label: string, tooltip: option<string>, look: button-look }
+    record toggle-element { id: string, label: string, on: bool, tooltip: option<string> }
+    record segmented-element {
+        id: string,
+        label: string,
+        options: list<string>,
+        selected: u32,
+        tooltip: option<string>,
+    }
+    record cells-element {
+        id: string,
+        label: string,
+        min: s32,
+        max: s32,
+        value: s32,
+        cell: u8,
+        text: string,
+        tips: list<string>,
+        tooltip: option<string>,
+    }
+    record stepper-element {
+        id: string,
+        label: string,
+        min: s32,
+        max: s32,
+        step: s32,
+        value: s32,
+        text: string,
+        bar: option<bar>,
+        tooltip: option<string>,
+    }
+    record chips-element { id: string, label: string, options: list<tuple<string, bool>>, tooltip: option<string> }
+    record field-element {
+        width: u16,
+        id: string,
+        label: string,
+        text: string,
+        max-chars: u16,
+        tooltip: option<string>,
+    }
+    record tile-element {
+        width: u16,
+        id: option<string>,
+        label: string,
+        look: tile-look,
+        tooltip: option<string>,
+    }
+    variant element-kind {
+        panel(panel-element),
+        text(colored),
+        icon(icon),
+        button(button-element),
+        toggle(toggle-element),
+        segmented(segmented-element),
+        cells(cells-element),
+        stepper(stepper-element),
+        chips(chips-element),
+        field(field-element),
+        info(string),
+        tile(tile-element),
+    }
+    record element { x: u16, row: u8, kind: element-kind }
+    record screen { id: string, title: string, width: u16, rows: u8, elements: list<element> }
+
+    enum tone { plain, muted, success, warning, failure }
+    record form-line { text: string, tone: tone, repeat: u8, doc: option<string> }
+    enum applies { now, next-round, next-game }
+    record form-note { when: applies, words: string, heading: string, line: option<string> }
+    record number-input { min: f64, max: f64, step: option<f64>, value: f64 }
+    record choice-input { options: list<choice>, selected: string }
+    record text-input { value: string, longest: u32 }
+    variant form-input-kind { toggle(bool), number(number-input), choice(choice-input), text(text-input) }
+    record form-input {
+        key: string,
+        label: string,
+        doc: option<string>,
+        kind: form-input-kind,
+        note: option<form-note>,
+    }
+    // `pick` with whether it is the one picked.
+    variant form-button-kind { press, pick(bool), label, note }
+    enum form-button-state { ready, off, absent }
+    record form-button {
+        id: string,
+        label: string,
+        primary: bool,
+        tooltip: option<string>,
+        kind: form-button-kind,
+        color: option<color>,
+        state: form-button-state,
+        ends-row: bool,
+        opens: option<link>,
+        copies: bool,
+    }
+    record form {
+        id: string,
+        title: string,
+        body: list<form-line>,
+        untipped: list<form-line>,
+        inputs: list<form-input>,
+        heads: list<tuple<string, form-line>>,
+        corner: option<form-button>,
+        buttons: list<form-button>,
+        columns: u8,
+        foot: list<form-line>,
+        main: option<form-button>,
+        exit: option<form-button>,
+    }
+
+    // --- Settings, and what the room says of itself ---
+
+    enum session { private, public }
+    // The overrides by key, each value in words, as a home keeps them.
+    record start-settings {
+        preset: option<string>,
+        version: option<u32>,
+        overrides: list<tuple<string, string>>,
+        session: session,
+        mode: option<string>,
+    }
+    record own-mode { code: string, shown-code: string, name: string, settings: start-settings }
+    record own-modes { modes: list<own-mode>, most: u32, longest-name: u32 }
+    record mode-save { name: string, settings: start-settings }
+    record mode-update { code: string, settings: start-settings }
+    record mode-rename { code: string, name: string }
+    variant own-mode-ask {
+        save(mode-save),
+        update(mode-update),
+        rename(mode-rename),
+        delete(string),
+        take(string),
+    }
+    record own-mode-answer { done: bool, words: words, plays: option<string> }
+    record entry { options: list<tuple<string, words>>, selected: string }
+    record game-title { id: string, title: words }
+
+    // --- What players do ---
+
+    record chat { player: player, text: string }
+    record block-event { player: player, pos: block-pos, block: string }
+    record use-item { player: player, item: item, block: option<block-pos> }
+    record command-event { player: player, name: string, args: string }
+    record menu-choice { player: player, menu: string, choice: option<string> }
+    record member { index: u32, on: bool }
+    variant pick { press, %option(u32), number(s32), member(member), text(string) }
+    record screen-click { player: player, screen: string, element: option<string>, pick: pick }
+    variant form-action { button(string), edit, closed }
+    variant form-value { toggle(bool), number(f64), choice(string), text(string) }
+    record form-answer { player: player, form: string, action: form-action, values: list<tuple<string, form-value>> }
+    record attack { attacker: player, victim: player, damage: f32 }
+    record death { player: player, killer: option<player> }
+
+    variant event {
+        join(player),
+        leave(player),
+        chat(chat),
+        block-break(block-event),
+        block-place(block-event),
+        use-item(use-item),
+        fell-into-void(player),
+        command(command-event),
+        menu-choice(menu-choice),
+        screen-click(screen-click),
+        form(form-answer),
+        open-room-menu(player),
+        attack(attack),
+        damage(hit),
+        death(death),
+    }
+}
+
+// What a game asks of the room: `kermis_sdk::Host`, call for call. Only while the room is in `minigame.tick`;
+// `log`, `warn` and `panicked` at any time.
+interface room {
+    use types.{
+        player, lang, words, pos, block-pos, look, audience, answer, title, hud-line, notice, sidebar, tab-row, sound,
+        bossbar, particle, team-look, countdown-style, intro-screen, mannequin, camera, item, scenery, rules, hit, hurt,
+        menu, screen, form, own-mode-ask,
+    };
+
+    name: func(player: player) -> string;
+    reads: func(player: player) -> lang;
+    position: func(player: player) -> option<pos>;
+    teleport: func(player: player, to: pos, look: option<look>);
+    message: func(to: audience, text: string);
+    answer-to: func(to: audience, answer: answer);
+    show-title: func(to: audience, title: title);
+    actionbar: func(to: audience, text: string);
+    actionbar-hud: func(to: audience, line: hud-line);
+    show-notice: func(to: audience, notice: notice);
+    show-sidebar: func(to: audience, sidebar: option<list<sidebar>>);
+    tab-header: func(line: words);
+    standing: func(rows: option<list<tab-row>>);
+    play-sound: func(to: audience, sound: sound);
+    set-rules: func(rules: rules);
+    set-spectator: func(player: player, spectator: bool);
+    block: func(at: block-pos) -> string;
+    fill: func(%from: block-pos, to: block-pos, block: string);
+    load-arena: func(name: string);
+    show-menu: func(player: player, menu: list<menu>);
+    close-menu: func(player: player);
+    show-screen: func(player: player, screen: list<screen>);
+    close-screen: func(player: player);
+    show-form: func(player: player, form: list<form>);
+    close-form: func(player: player);
+    switch-game: func(player: player, game: string);
+    set-entry: func(player: player, %option: string);
+    own-mode: func(player: player, ask: own-mode-ask);
+    post-effects: func(player: player, effects: list<string>);
+    send-home: func(player: player, reason: string);
+    give: func(player: player, item: item);
+    set-slot: func(player: player, slot: u8, item: option<item>);
+    show-bossbar: func(id: string, bar: option<list<bossbar>>);
+    remove-bossbars: func();
+    particles: func(at: pos, particle: particle, count: u32);
+    set-team: func(player: player, team: option<team-look>);
+    set-suffix: func(player: player, suffix: option<words>);
+    would-hurt: func(hit: hit) -> option<f32>;
+    hurt-player: func(hit: hit, amount: f32) -> hurt;
+    set-health: func(player: player, health: f32);
+    heal: func(player: player);
+    respawn-player: func(player: player);
+    stand-mannequin: func(id: string, mannequin: option<mannequin>);
+    remove-mannequins: func();
+    set-camera: func(player: player, camera: option<camera>);
+    // Up with a screen, down with none.
+    intro: func(screen: option<intro-screen>);
+    countdown: func(number: u32, style: countdown-style, beat: u32);
+    set-scenery: func(scenery: option<scenery>);
+    prepare-scenery: func(scenery: option<scenery>);
+
+    warn: func(text: string);
+    log: func(text: string);
+    // The game is about to trap, and why: where in its source, and the words.
+    panicked: func(text: string);
+}
+
+// What the room asks of a game: what `kermis_sdk::Game` is to a room it is linked into.
+interface minigame {
+    use types.{
+        player, lang, words, own-modes, own-mode-answer, start-settings, entry, game-title, event,
+    };
+
+    enum perm { everyone, owner }
+    record command { name: string, description: words, perm: perm, choices: list<string> }
+
+    record opened {
+        id: option<string>,
+        min-players: u32,
+        max-players: u32,
+        // In ticks.
+        countdown: u32,
+        // The arenas it names; the room has their blocks from the package.
+        arenas: list<string>,
+        // It has the SDK's room menu.
+        room-menu: bool,
+        // What it declared and an uploaded game has not, for the log.
+        notes: list<string>,
+    }
+
+    // How the game stands, which the room asks after every tick.
+    record state {
+        phase: string,
+        ticks: u64,
+        playing: option<u64>,
+        lacks: option<u32>,
+        owner: option<player>,
+        players: list<player>,
+        spectators: list<player>,
+        settings: option<start-settings>,
+    }
+    record ticked { cancelled: list<u32>, state: state }
+
+    // A form of a count, and when a whole number takes it, in the words of CLDR's plural rules
+    // (`v = 0 and i % 10 = 1 and i % 100 != 11`). The first that holds is the form; if none does, or a rule does not
+    // read, it is `other`.
+    record plural { form: string, when: string }
+
+    // A language of the room's, and what is said in it: files as `kermis_lang::Strings` reads them.
+    record language {
+        code: string,
+        plurals: list<plural>,
+        // The lines of the SDK itself (`kermis.global.*`) as the room has them now, over those the game was built with.
+        sdk-lines: option<string>,
+        // The game's own, from its package. Where there is none, its words are the English ones.
+        game-lines: option<string>,
+    }
+
+    // First, once. English is the first of the languages, and always there.
+    open: func(seed: u64, languages: list<language>) -> result<opened, string>;
+
+    // Between ticks.
+    offer-games: func(games: list<game-title>);
+    without-showcase: func();
+    commands: func() -> list<command>;
+    set-own-modes: func(modes: option<own-modes>) -> list<string>;
+    configure: func(settings: start-settings) -> list<string>;
+    set-owner: func(owner: option<player>);
+    set-entry: func(entry: option<entry>);
+    entry-refused: func(player: player, why: words) -> bool;
+    own-mode-answered: func(player: player, answer: own-mode-answer) -> bool;
+    get-state: func() -> state;
+
+    tick: func(events: list<event>) -> ticked;
+}
+
+world game {
+    import room;
+    export minigame;
+}

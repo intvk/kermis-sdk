@@ -1,0 +1,10 @@
+[package]
+name = "kermis-lang-files"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish = false
+
+# The one thing a macro of `kermis-lang`'s own cannot do is see which files are there; no dependencies, as it has none.
+[lib]
+proc-macro = true

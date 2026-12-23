@@ -1,0 +1,25 @@
+[package]
+name = "kermis-sdk"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish = false
+
+# None but `kermis-lang`, which has none itself, on purpose: this crate is what a game links, and built for
+# WASM it is the guest side of the boundary (`src/guest.rs`). Nothing here may need the
+# host's crates (proto, net) or a runtime.
+[dependencies]
+# Texts and their language files, which door and the proxy use too.
+kermis-lang = { path = "../lang" }
+
+# The guest side of `wit/game.wit`, for a game built as a component; a native game has none of it.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = { version = "0.64.1", default-features = false, features = ["macros", "realloc"] }
+
+[dev-dependencies]
+expect-test = "1.5.1"
+kermis-lang = { path = "../lang", features = ["testing"] }
+
+[features]
+# `kermis_sdk::testing`: an in-memory host, for a game's own tests.
+testing = ["kermis-lang/testing"]

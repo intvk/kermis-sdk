@@ -1,0 +1,7 @@
+{
+  "kermis.game.gold_rush.title": "Gold Rush",
+  "kermis.game.gold_rush.rules.gold": "Один блок пола становится золотым.",
+  "kermis.game.gold_rush.rules.win": "Встань на него раньше всех и получи очко. Для победы нужно очков: {points}.",
+  "kermis.game.gold_rush.scored": "{player} быстрее всех",
+  "kermis.game.gold_rush.you_scored": "Ты быстрее всех"
+}

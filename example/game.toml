@@ -1,0 +1,7 @@
+# What Kermis knows of the game. A new upload needs a new version.
+name = "gold_rush"
+version = "0.1.0"
+display_name = "Gold Rush"
+# As in the game's Lobby.
+min_players = 2
+max_players = 8
